@@ -758,6 +758,35 @@ func TestStatusQuota(t *testing.T) {
 	}
 }
 
+// TestStatusOmitsEmail: neither slim nor full status includes an account's signed-in email.
+func TestStatusOmitsEmail(t *testing.T) {
+	acc := api.Account{ID: "a1", Backend: "agy", Kind: "isolated", Label: "Work", Status: api.AccountOK,
+		Email: "secret@example.com"}
+	_, c := newStub(t, map[string]http.HandlerFunc{
+		"GET /accounts": answer(http.StatusOK, []api.Account{acc}),
+		"GET /tasks":    answer(http.StatusOK, api.TaskPage{Items: []api.TaskSummary{}}),
+		"GET /backends": answer(http.StatusOK, []api.Backend{}),
+	})
+	cs := stubSession(t, c, nil)
+	for name, args := range map[string]map[string]any{"slim": nil, "full": {"full": true}} {
+		res := callTool(t, cs, "status", args)
+		if res.IsError {
+			t.Fatalf("%s status failed: %s", name, text(res, 0))
+		}
+		raw, _ := json.Marshal(res)
+		if strings.Contains(string(raw), "secret@example.com") {
+			t.Fatalf("%s status leaked email: %s", name, raw)
+		}
+	}
+	var full struct {
+		Accounts []api.Account `json:"accounts"`
+	}
+	ok(t, cs, "status", map[string]any{"full": true}, &full)
+	if len(full.Accounts) != 1 || full.Accounts[0].ID != "a1" || full.Accounts[0].Email != "" {
+		t.Fatalf("full accounts = %+v", full.Accounts)
+	}
+}
+
 // TestStatusModelPerTask: an API-key account whose provider has no tier models is marked "model per task", and the
 // summary names each such provider once, so the lead passes model in delegate.
 func TestStatusModelPerTask(t *testing.T) {

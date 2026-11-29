@@ -28,6 +28,7 @@ import (
 	"github.com/NovaSeele/Seelegent/internal/fsutil"
 	"github.com/NovaSeele/Seelegent/internal/ops"
 	"github.com/NovaSeele/Seelegent/internal/platform"
+	"github.com/NovaSeele/Seelegent/internal/quota"
 	"github.com/NovaSeele/Seelegent/internal/testutil/fakecli"
 )
 
@@ -593,6 +594,33 @@ func TestStatusAndUI(t *testing.T) {
 	must(t, td, "status", "--json").json(t, &st)
 	if st.Running || st.Accounts == nil {
 		t.Fatalf("status --json, nothing running = %+v", st)
+	}
+}
+
+func TestStatusOmitsEmail(t *testing.T) {
+	d := newTestDaemon(t)
+	accs, err := d.a.Accounts.List(t.Context())
+	if err != nil || len(accs) != 1 {
+		t.Fatalf("accounts = %+v, %v", accs, err)
+	}
+	now := time.Now().UTC()
+	if err := d.a.Quotas.Put(t.Context(), quota.FromBackend(accs[0].ID, config.BackendAgy,
+		backend.Quota{Entitled: true, Email: "secret@example.com"}, now), now); err != nil {
+		t.Fatal(err)
+	}
+	td := testDeps(nil)
+	jsonOut := must(t, td, "status", "--json")
+	if strings.Contains(jsonOut.stdout, "secret@example.com") {
+		t.Fatalf("status --json leaked email:\n%s", jsonOut.stdout)
+	}
+	var st statusOut
+	jsonOut.json(t, &st)
+	if len(st.Accounts) != 1 || st.Accounts[0].Email != "" {
+		t.Fatalf("status accounts = %+v", st.Accounts)
+	}
+	textOut := must(t, td, "status").stdout
+	if strings.Contains(textOut, "secret@example.com") {
+		t.Fatalf("status text leaked email:\n%s", textOut)
 	}
 }
 

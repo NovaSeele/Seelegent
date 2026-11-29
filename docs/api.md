@@ -195,7 +195,9 @@ in the daemon.
 - `RepoStatus` adds `upstream`, `ahead`, `behind` and `upstreamGone` (the upstream is set but its ref is gone), read
   from `git status --porcelain=v2 --branch`. The Git view shows them and the repository's other uncommitted files.
 - `GET /git/diff` takes `base` as `HEAD` or 7–64 hex digits (SHA-256 repositories).
-- `Account.email` is never set: no backend reports it reliably yet.
+- `Account.email` is set on subscription accounts from the last good quota read (always empty on API-key accounts). It is
+  kept in daemon memory only — never written to SQLite or logged — so it is empty right after a daemon restart until the
+  first good read, and it is left out of MCP `status` and CLI `seelegent status` output.
 - `Provider.models` is the allow-list exactly as last set through `models`, never the tier models, and
   `Provider.allowedModels` is the pattern enforced. A list becomes `^(?:a|b)$`; a hand-written pattern (old data, or
   sent as `allowedModels`) answers `models: []`. Both empty allow any model, and the tier models are always allowed

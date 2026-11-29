@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/NovaSeele/Seelegent/internal/api"
+	"github.com/NovaSeele/Seelegent/internal/backend"
 	"github.com/NovaSeele/Seelegent/internal/config"
 	"github.com/NovaSeele/Seelegent/internal/platform"
+	"github.com/NovaSeele/Seelegent/internal/quota"
 	"github.com/NovaSeele/Seelegent/internal/signin"
 )
 
@@ -359,5 +361,43 @@ func TestSignIn(t *testing.T) {
 	e.wantError(e.post("/api/v1/accounts/"+sys.ID+"/login", nil), http.StatusBadRequest, api.CodeInvalidArgument, "")
 	if _, err := os.Stat(filepath.Join(e.paths.Profiles, acc.ID)); err != nil {
 		t.Fatalf("logout did not recreate the profile: %v", err)
+	}
+}
+
+// TestAccountEmail: subscription accounts expose the in-memory email from their quota snapshot; API-key accounts
+// never do.
+func TestAccountEmail(t *testing.T) {
+	e := newEnv(t)
+	var sub api.Account
+	e.must(e.post("/api/v1/accounts", map[string]any{"backend": "agy", "kind": "isolated", "label": "Sub"}),
+		http.StatusCreated).json(t, &sub)
+	tiers := map[string]string{"standard": "deepseek-chat"}
+	e.must(e.post("/api/v1/providers", map[string]any{"id": "ds", "preset": "deepseek", "tiers": tiers}),
+		http.StatusCreated)
+	var keyed api.Account
+	e.must(e.post("/api/v1/accounts", map[string]any{"backend": "claude", "kind": "api-key", "label": "Key",
+		"provider": "ds"}), http.StatusCreated).json(t, &keyed)
+
+	now := time.Now().UTC()
+	if err := e.a.Quotas.Put(t.Context(), quota.FromBackend(sub.ID, "agy",
+		backend.Quota{Entitled: true, Email: " Alice@Example.com "}, now), now); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.a.Quotas.Put(t.Context(), quota.FromBackend(keyed.ID, "claude",
+		backend.Quota{Entitled: true, Email: "key@example.com"}, now), now); err != nil {
+		t.Fatal(err)
+	}
+
+	var list []api.Account
+	e.must(e.get("/api/v1/accounts"), http.StatusOK).json(t, &list)
+	byID := map[string]api.Account{}
+	for _, a := range list {
+		byID[a.ID] = a
+	}
+	if byID[sub.ID].Email != "Alice@Example.com" {
+		t.Fatalf("subscription account email = %q, want Alice@Example.com", byID[sub.ID].Email)
+	}
+	if byID[keyed.ID].Email != "" {
+		t.Fatalf("api-key account email = %q, want empty", byID[keyed.ID].Email)
 	}
 }

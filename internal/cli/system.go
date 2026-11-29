@@ -155,6 +155,9 @@ func newStatusCommand(d deps) *cobra.Command {
 			if out.Accounts, err = c.Accounts(ctx); err != nil {
 				return err
 			}
+			for i := range out.Accounts {
+				out.Accounts[i].Email = ""
+			}
 			if out.ActiveTasks, err = ops.ActiveTasks(ctx, c); err != nil {
 				return err
 			}
