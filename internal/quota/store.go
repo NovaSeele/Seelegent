@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -18,13 +19,17 @@ type DB interface {
 // timeFormat is how times are stored: UTC, sortable as text.
 const timeFormat = "2006-01-02T15:04:05.000000000Z"
 
-// Store keeps the last snapshot of every account in the quota_cache table.
+// Store keeps the last snapshot of every account in the quota_cache table, and each account's signed-in email in
+// memory only (never written to SQLite; after a daemon restart the map is empty until Refresher.Run's first good
+// read fills it again).
 type Store struct {
-	db DB
+	db     DB
+	mu     sync.Mutex
+	emails map[string]string
 }
 
 // NewStore returns the quota cache on db.
-func NewStore(db DB) *Store { return &Store{db: db} }
+func NewStore(db DB) *Store { return &Store{db: db, emails: map[string]string{}} }
 
 // Get returns the snapshot of one account; found is false when it has none.
 func (s *Store) Get(ctx context.Context, id string) (snap Snapshot, found bool, err error) {
@@ -38,7 +43,11 @@ func (s *Store) Get(ctx context.Context, id string) (snap Snapshot, found bool, 
 	if err != nil {
 		return Snapshot{}, false, fmt.Errorf("read quota of %s: %w", id, err)
 	}
-	return decodeSnapshot(id, data), true, nil
+	snap = decodeSnapshot(id, data)
+	s.mu.Lock()
+	snap.Email = s.emails[id]
+	s.mu.Unlock()
+	return snap, true, nil
 }
 
 // All returns the snapshots of every account, by account id.
@@ -62,10 +71,19 @@ func (s *Store) All(ctx context.Context) (map[string]Snapshot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read quota cache: %w", err)
 	}
+	s.mu.Lock()
+	for id, email := range s.emails {
+		if snap, ok := out[id]; ok {
+			snap.Email = email
+			out[id] = snap
+		}
+	}
+	s.mu.Unlock()
 	return out, nil
 }
 
-// Put stores the snapshot of its account, replacing the previous one.
+// Put stores the snapshot of its account, replacing the previous one. Email is kept in memory only (Snapshot.Email
+// has json:"-") and updated only after the database write succeeds.
 func (s *Store) Put(ctx context.Context, snap Snapshot, now time.Time) error {
 	data, err := json.Marshal(snap)
 	if err != nil {
@@ -80,6 +98,13 @@ func (s *Store) Put(ctx context.Context, snap Snapshot, now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("store quota of %s: %w", snap.AccountID, err)
 	}
+	s.mu.Lock()
+	if snap.Email != "" {
+		s.emails[snap.AccountID] = snap.Email
+	} else {
+		delete(s.emails, snap.AccountID)
+	}
+	s.mu.Unlock()
 	return nil
 }
 

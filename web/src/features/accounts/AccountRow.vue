@@ -47,9 +47,15 @@ const slots = computed(() =>
     ? t('accounts.list.slots', { busy: props.account.busy, max: props.account.maxConcurrent })
     : '',
 )
+const subtitle = computed(() => props.account.email || kindLabel.value)
+const subtitleTitle = computed(() =>
+  props.account.email ? `${kindLabel.value} · ${props.account.email}` : undefined,
+)
 const details = computed(() =>
   [
+    props.account.email ? kindLabel.value : '',
     props.account.keyHint ? t('accounts.keyHint', { hint: props.account.keyHint }) : '',
+    // In full here too: the row's second line cuts a long email short in a narrow list.
     props.account.email ?? '',
     props.account.quota.plan ?? '',
   ].filter(Boolean),
@@ -78,8 +84,8 @@ const details = computed(() =>
         <h3 :id="`${id}-name`" class="row__label" :title="routing || undefined">
           {{ account.label }}
         </h3>
-        <p class="row__kind">
-          {{ kindLabel }}<span v-if="slots" class="row__slots-inline"> · {{ slots }}</span>
+        <p class="row__kind" :title="subtitleTitle">
+          {{ subtitle }}<span v-if="slots" class="row__slots-inline"> · {{ slots }}</span>
         </p>
       </div>
       <StatusPill

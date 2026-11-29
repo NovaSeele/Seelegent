@@ -99,7 +99,10 @@ export interface Account {
    */
   restReason?: 'credits' | 'budget_reached'
   signingIn: boolean
-  /** Email is shown in the local UI only and never logged. */
+  /**
+   * Email is the signed-in email of a subscription account, kept in daemon memory only to show in the local
+   * dashboard; it is never logged or stored and is left out of MCP and CLI output.
+   */
   email?: string
   quota: QuotaSnapshot
   models: string[]

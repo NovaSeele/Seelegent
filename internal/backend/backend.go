@@ -115,8 +115,9 @@ type SignIn struct {
 type Quota struct {
 	// Plan is the subscription plan when the CLI reports one (codex: "Plus", "Pro", ...).
 	Plan string `json:"plan,omitempty"`
-	// Email is the signed-in identity. internal/quota keeps only a hash of it (to find two accounts signed in to
-	// the same identity); it is never logged or stored.
+	// Email is the signed-in email. internal/quota hashes it to Identity (to find two accounts signed in to the
+	// same identity) and keeps the email itself in memory only to show in the local dashboard; it is never logged
+	// or stored and is left out of MCP and CLI output.
 	Email string `json:"email,omitempty"`
 	// Entitled is false when the plan cannot use this CLI at all. Readers must set it to true explicitly.
 	Entitled bool `json:"entitled"`
