@@ -85,7 +85,8 @@ type Account struct {
 	// raising the budget, switching the stop off or a new key lifts it).
 	RestReason string `json:"restReason,omitempty" ts:"'credits' | 'budget_reached'"`
 	SigningIn  bool   `json:"signingIn"`
-	// Email is shown in the local UI only and never logged.
+	// Email is the signed-in email of a subscription account, kept in daemon memory only to show in the local
+	// dashboard; it is never logged or stored and is left out of MCP and CLI output.
 	Email     string        `json:"email,omitempty"`
 	Quota     QuotaSnapshot `json:"quota"`
 	Models    []string      `json:"models"`

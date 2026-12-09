@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NovaSeele/Seelegent/internal/account"
 	"github.com/NovaSeele/Seelegent/internal/backend"
 )
 
@@ -109,12 +110,28 @@ func TestFromBackendAndIdentity(t *testing.T) {
 	if s.Identity == "" || s.Identity != Identity("w@example.com") || strings.Contains(s.Identity, "example") {
 		t.Fatalf("identity = %q", s.Identity)
 	}
+	if s.Email != "W@Example.com" {
+		t.Fatalf("email = %q, want trimmed original case", s.Email)
+	}
 	if Identity("  ") != "" || Identity("a@x.io") == Identity("b@x.io") {
 		t.Fatal("Identity")
 	}
 	ok := FromBackend("acc1", "agy", backend.Quota{Entitled: true}, t0)
-	if ok.NoPlan || ok.NoPlanReason != "" || ok.Groups == nil {
+	if ok.NoPlan || ok.NoPlanReason != "" || ok.Groups == nil || ok.Email != "" {
 		t.Fatalf("entitled snapshot = %+v", ok)
+	}
+}
+
+func TestMergeKeepsEmailOnError(t *testing.T) {
+	acc := account.Account{ID: "acc1", Backend: "agy"}
+	prev := FromBackend(acc.ID, acc.Backend, backend.Quota{Entitled: true, Email: " Alice@Example.com "}, t0)
+	failed := Merge(prev, true, acc, backend.Quota{}, ErrUnavailable, t0.Add(time.Minute))
+	if failed.Email != "Alice@Example.com" || failed.ErrorKind() != KindUnavailable {
+		t.Fatalf("failed merge = %+v", failed)
+	}
+	fresh := Merge(failed, true, acc, backend.Quota{Entitled: true, Email: " bob@example.com "}, nil, t0.Add(2*time.Minute))
+	if fresh.Email != "bob@example.com" || fresh.Error != nil {
+		t.Fatalf("recovered merge = %+v", fresh)
 	}
 }
 

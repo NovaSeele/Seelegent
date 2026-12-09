@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -518,5 +519,75 @@ func TestStoreMarkNeedsLogin(t *testing.T) {
 	}
 	if err := s.MarkNeedsLogin(ctx, "ghost", "agy", "", at); err == nil {
 		t.Fatal("marked an unknown account")
+	}
+}
+
+func TestStoreEmailMemoryOnly(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	s := NewStore(f.db)
+	a := f.add(t, account.New{Backend: "agy", Kind: account.KindIsolated, Enabled: true})
+
+	q := okQuota(0.5)
+	q.Email = "Alice@Example.com"
+	if err := s.Put(ctx, FromBackend(a.ID, "agy", q, t0), t0); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := s.Get(ctx, a.ID)
+	if err != nil || !found || got.Email != "Alice@Example.com" {
+		t.Fatalf("Get = %+v, %v, %v", got, found, err)
+	}
+	all, err := s.All(ctx)
+	if err != nil || all[a.ID].Email != "Alice@Example.com" {
+		t.Fatalf("All = %+v, %v", all, err)
+	}
+
+	// Stored SQLite JSON must never contain the email.
+	var raw string
+	err = f.db.Read(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, "SELECT data FROM quota_cache WHERE account_id = ?", a.ID).Scan(&raw)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToLower(raw), "alice@example.com") {
+		t.Fatalf("quota_cache.data leaked email: %s", raw)
+	}
+
+	// MarkNeedsLogin keeps the email in memory.
+	if err := s.MarkNeedsLogin(ctx, a.ID, "agy", "401", t0.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err = s.Get(ctx, a.ID)
+	if err != nil || !found || got.Email != "Alice@Example.com" || got.ErrorKind() != KindNeedsLogin {
+		t.Fatalf("after MarkNeedsLogin = %+v, %v, %v", got, found, err)
+	}
+
+	// Put with an empty email clears it from memory.
+	if err := s.Put(ctx, FromBackend(a.ID, "agy", okQuota(0.4), t0.Add(2*time.Minute)), t0.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err = s.Get(ctx, a.ID)
+	if err != nil || got.Email != "" {
+		t.Fatalf("after empty email Put = %+v, %v", got, err)
+	}
+	all, err = s.All(ctx)
+	if err != nil || all[a.ID].Email != "" {
+		t.Fatalf("All after clear = %+v, %v", all, err)
+	}
+
+	// A failed Put (foreign key) does not populate the map.
+	if err := s.Put(ctx, Snapshot{AccountID: "ghost", Email: "ghost@example.com"}, t0); err == nil {
+		t.Fatal("Put for unknown account succeeded")
+	}
+
+	// A fresh Store (simulating restart) starts with no emails in memory.
+	if err := s.Put(ctx, FromBackend(a.ID, "agy", q, t0.Add(3*time.Minute)), t0.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	restarted := NewStore(f.db)
+	got, found, err = restarted.Get(ctx, a.ID)
+	if err != nil || !found || got.Email != "" {
+		t.Fatalf("after restart = %+v, %v, %v", got, found, err)
 	}
 }

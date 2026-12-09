@@ -95,6 +95,9 @@ type Snapshot struct {
 	// Identity is a hash of the signed-in email (never the email): two accounts with the same identity share one
 	// quota.
 	Identity string `json:"identity,omitempty"`
+	// Email is the signed-in email, kept in daemon memory only (never stored in SQLite or logged) and shown in the
+	// local dashboard.
+	Email string `json:"-"`
 	// Models is the account's model catalog when the CLI reports one (codex); nil means unknown.
 	Models []string `json:"models,omitempty"`
 	Groups []Group  `json:"groups"`
@@ -185,7 +188,7 @@ func FromBackend(id, name string, q backend.Quota, now time.Time) Snapshot {
 	s := Snapshot{
 		AccountID: id, Backend: name, Source: SourceActive, FetchedAt: now, Plan: q.Plan,
 		NoPlan: !q.Entitled, ExhaustedUntil: q.ExhaustedUntil, ExhaustedReason: q.ExhaustedReason,
-		Identity: Identity(q.Email), Groups: []Group{},
+		Identity: Identity(q.Email), Email: strings.TrimSpace(q.Email), Groups: []Group{},
 	}
 	if s.NoPlan {
 		s.NoPlanReason = q.EntitlementError

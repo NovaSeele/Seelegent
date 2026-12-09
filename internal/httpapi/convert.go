@@ -23,8 +23,8 @@ type accountView struct {
 	now       time.Time
 }
 
-// account maps a pool state to the API's Account. The email is never known to the daemon (only a hash of it), so
-// Account.Email stays empty.
+// account maps a pool state to the API's Account. Email comes from the last good quota read in daemon memory for
+// subscription accounts (empty right after a restart until the first read, and always empty for API-key accounts).
 func (v *accountView) account(st *pool.AccountState) api.Account {
 	a := st.Account
 	out := api.Account{
@@ -33,6 +33,9 @@ func (v *accountView) account(st *pool.AccountState) api.Account {
 		TestResult: a.TestState(), TestedAt: api.FormatTime(a.TestedAt),
 		TwinOf: st.TwinOf, Busy: st.Busy, MaxConcurrent: v.settings.MaxConcurrentPerAccount,
 		SigningIn: v.signingIn(a.ID), CreatedAt: api.FormatTime(a.CreatedAt), UpdatedAt: api.FormatTime(a.UpdatedAt),
+	}
+	if st.HasQuota && a.Kind != account.KindAPIKey {
+		out.Email = st.Quota.Email
 	}
 	out.Quota = v.quota(st)
 	until, resting := v.resting(st)
