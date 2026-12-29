@@ -165,6 +165,33 @@ func TestSignedOutAccountIsReadAgainSparsely(t *testing.T) {
 	}
 }
 
+// A user who asks for every account gets the signed-out ones read too (they may have signed in since); a disabled
+// account stays out of it.
+func TestRefreshAllNowReadsSignedOutAccounts(t *testing.T) {
+	var fail errBox
+	fail.Store(ErrNeedsLogin)
+	f := newRefFixture(t, func(context.Context, string) (backend.Quota, error) {
+		if err := fail.Load(); err != nil {
+			return backend.Quota{}, err
+		}
+		return okQuota(0.4), nil
+	})
+	ctx := t.Context()
+	a := f.add(t, account.New{Backend: "agy", Kind: account.KindIsolated, Enabled: true})
+	f.add(t, account.New{Backend: "agy", Kind: account.KindIsolated, Enabled: false})
+	if _, err := f.r.Refresh(ctx, a.ID); !errors.Is(err, ErrNeedsLogin) {
+		t.Fatal(err)
+	}
+	fail.Store(nil)
+	if res := f.r.RefreshAll(ctx); len(res) != 0 {
+		t.Fatalf("the periodic cycle read a signed-out account: %+v", res)
+	}
+	res := f.r.RefreshAllNow(ctx)
+	if len(res) != 1 || res[0].AccountID != a.ID || res[0].Err != nil || res[0].Snapshot.Error != nil {
+		t.Fatalf("RefreshAllNow = %+v", res)
+	}
+}
+
 func TestRequestReadsInBackground(t *testing.T) {
 	var fail errBox
 	fail.Store(ErrNeedsLogin)

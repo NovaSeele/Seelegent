@@ -429,6 +429,10 @@ func (a *App) build(o Options) error {
 		Opener:  o.SignInOpener,
 		BaseEnv: func() []string { return a.env },
 		Publish: a.publishLogin,
+		Check: func(ctx context.Context, id string) bool {
+			_, err := a.Refresher.Refresh(ctx, id)
+			return err == nil
+		},
 		OnDone: func(id string, ok bool) {
 			p.Notify()
 			if ok {

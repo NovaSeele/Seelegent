@@ -4,7 +4,9 @@
 //
 // Each sign-in has a time limit (the backend's Expires plus two minutes). Starting a new sign-in, signing out,
 // removing the account and Close cancel a running one and stop its window. After a successful sign-in the account
-// is enabled and OnDone runs (the composition root wakes the pool and asks for a quota read).
+// is enabled and OnDone runs (the composition root wakes the pool and asks for a quota read). A window that ended
+// without success (closed by the user, another exit code, out of time) says nothing about the sign-in, which may
+// have been finished in it: Check then decides.
 package signin
 
 import (
@@ -85,7 +87,10 @@ type Options struct {
 	BaseEnv func() []string
 	// Publish receives every change of a session (SSE account.login).
 	Publish func(api.LoginSession)
-	// OnDone runs after a sign-in ended (ok) and after a sign-out (ok false).
+	// Check reports whether the account is signed in now. It is asked when a window ended without success, never
+	// for a cancelled sign-in. Nil: cannot tell, so such a sign-in failed.
+	Check func(ctx context.Context, accountID string) bool
+	// OnDone runs after a sign-in ended (ok: the account is signed in) and after a sign-out (ok false).
 	OnDone func(accountID string, ok bool)
 	// Linger is how long a finished session stays readable (default 15 s).
 	Linger time.Duration
@@ -248,6 +253,20 @@ func (s *Service) run(ctx context.Context, sess *session, a account.Account, b b
 	// The window takes any code itself and no URL is captured here: in_terminal, never waiting_code (a UI would
 	// show a code box whose code could only be refused).
 	s.update(sess, api.LoginInTerminal, "Finish signing in in the terminal window that opened.")
+	// ended is for a window that ended without success. Users close it with its X once they are signed in, so the
+	// account itself is asked. It is not enabled here: Check also says yes for an account that was signed in before
+	// the window opened, and one the user turned off must not start taking work because of that.
+	ended := func(msg string) bool {
+		ok := s.o.Check != nil && s.o.Check(ctx, a.ID)
+		if ctx.Err() != nil {
+			return fail("sign-in cancelled")
+		}
+		if !ok {
+			return fail(msg)
+		}
+		s.update(sess, api.LoginDone, "Signed in.")
+		return true
+	}
 	limit := si.Expires + extraTime
 	if si.Expires <= 0 {
 		limit = 10 * time.Minute
@@ -261,12 +280,12 @@ func (s *Service) run(ctx context.Context, sess *session, a account.Account, b b
 		case errors.Is(ctx.Err(), context.Canceled):
 			return fail("sign-in cancelled")
 		case wctx.Err() != nil:
-			return fail("the sign-in took too long; start it again")
+			return ended("the sign-in took too long; start it again")
 		}
-		return fail("the sign-in window was closed before it finished")
+		return ended("the sign-in window was closed before it finished")
 	}
 	if si.Succeeded != nil && !si.Succeeded(code) {
-		return fail(fmt.Sprintf("the sign-in did not finish (exit code %d); start it again", code))
+		return ended(fmt.Sprintf("the sign-in did not finish (exit code %d); start it again", code))
 	}
 	if !a.Enabled {
 		enabled := true

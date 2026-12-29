@@ -95,7 +95,7 @@ type Pool interface {
 // Quota reads quota (quota.Refresher).
 type Quota interface {
 	Refresh(ctx context.Context, id string) (quota.Snapshot, error)
-	RefreshAll(ctx context.Context) []quota.Result
+	RefreshAllNow(ctx context.Context) []quota.Result
 	Request(id string)
 }
 
