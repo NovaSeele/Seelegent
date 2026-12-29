@@ -88,7 +88,8 @@ key can also be added later; afterwards only its last characters are shown.
 For an account with its own sign-in, choose **Sign in**. Seelegent runs the worker CLI's own sign-in for that
 profile. Depending on the CLI, the dialog asks you to finish in your browser (with an **Open sign-in page** button
 and a link to copy), in a terminal window that opened, or to paste a code the sign-in page shows. The dialog updates
-by itself when the sign-in is done. Seelegent never sees your password.
+by itself when the sign-in is done. Once you are signed in you can simply close the terminal window: Seelegent then
+checks the account. Seelegent never sees your password.
 
 After a sign-in the account's quota is read (every 10 minutes after that). The account card shows its quota windows,
 when they reset, a chip such as "1 of 2 slots busy", and its state: **Ready**, **Checking quota**, **Sign-in

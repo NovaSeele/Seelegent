@@ -26,9 +26,9 @@ const (
 	DefaultParallel = 4
 	// jitterFraction spreads the cycles: each wait is the interval ±10 %.
 	jitterFraction = 0.1
-	// NeedsLoginRecheck is how often RefreshAll still reads an account that is known to be signed out. One
-	// misread answer must not drop an account for good, but a really signed-out account should not run a CLI every
-	// cycle either: every 6 hours is cheap and bounds the damage of a wrong "signed out".
+	// NeedsLoginRecheck is how often RefreshAll (the periodic cycle) still reads an account that is known to be
+	// signed out. One misread answer must not drop an account for good, but a really signed-out account should not
+	// run a CLI every cycle either: every 6 hours is cheap and bounds the damage of a wrong "signed out".
 	NeedsLoginRecheck = 6 * time.Hour
 
 	// IdleAfter, IdleFactor and IdleMaxInterval are the idle policy (RefresherOptions.Busy): when nothing is busy
@@ -352,9 +352,14 @@ func (r *Refresher) nextWait() time.Duration {
 
 // RefreshAll reads every account that has active quota: enabled, signed in through the CLI (not an API key) and
 // with a reader for its backend. An account known to be signed out is read only when its last read is
-// NeedsLoginRecheck old (a sign-in, Refresh or Request reads it at once). It returns one result per account read,
-// in the order of Accounts.List.
-func (r *Refresher) RefreshAll(ctx context.Context) []Result {
+// NeedsLoginRecheck old (a sign-in, RefreshAllNow, Refresh or Request reads it at once). It returns one result per
+// account read, in the order of Accounts.List.
+func (r *Refresher) RefreshAll(ctx context.Context) []Result { return r.refreshAll(ctx, false) }
+
+// RefreshAllNow is RefreshAll for a user who asks for it: accounts known to be signed out are read too.
+func (r *Refresher) RefreshAllNow(ctx context.Context) []Result { return r.refreshAll(ctx, true) }
+
+func (r *Refresher) refreshAll(ctx context.Context, signedOut bool) []Result {
 	accounts, err := r.o.Accounts.List(ctx)
 	if err != nil {
 		r.o.Logger.Warn("quota refresh: list accounts", "err", err)
@@ -371,7 +376,7 @@ func (r *Refresher) RefreshAll(ctx context.Context) []Result {
 		if !a.Enabled || a.Kind == account.KindAPIKey || r.o.Readers[a.Backend] == nil {
 			continue
 		}
-		if snap, ok := cached[a.ID]; ok && snap.ErrorKind() == KindNeedsLogin &&
+		if snap, ok := cached[a.ID]; ok && !signedOut && snap.ErrorKind() == KindNeedsLogin &&
 			r.o.Clock.Now().Sub(snap.Error.At) < NeedsLoginRecheck {
 			continue
 		}

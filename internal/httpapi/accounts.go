@@ -64,7 +64,7 @@ func (s *Server) accountRoutes() {
 		if err := decode(w, r, &struct{}{}); err != nil {
 			return 0, nil, err
 		}
-		s.o.Quota.RefreshAll(r.Context())
+		s.o.Quota.RefreshAllNow(r.Context())
 		s.o.Pool.Notify()
 		list, err := s.accounts(r.Context())
 		return http.StatusOK, list, err

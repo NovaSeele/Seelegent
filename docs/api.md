@@ -380,6 +380,11 @@ in the daemon.
   terminal window that opened"); no backend reaches `waiting_code` or `open_url` today, because the window takes the
   code itself and no URL is captured. `POST /accounts/{id}/login/code` therefore answers `409 bad_state` (`404` without
   a sign-in). Logout recreates the account's profile folder empty.
+- When the sign-in window ends without success (closed by the user, another exit code, out of time), the daemon reads
+  the account's quota: signed in ends the session as `done`, anything else as `failed`. A disabled account is enabled
+  only when the sign-in command itself reports success.
+- `POST /quota/refresh` reads every enabled sign-in account, those marked signed out included. The periodic cycle reads
+  a signed-out account only every 6 hours.
 - `POST /daemon/stop` only signals (`httpapi.Options.Stop`, wired to `App.RequestStop`) and answers `202
   DaemonStop`; `seelegent daemon` then leaves its wait and runs the same shutdown as Ctrl+C (port file removed first,
   `App.Close`, lock released last), and `http.Server.Shutdown` lets the answer finish first. A server built without
